@@ -18,7 +18,7 @@ from tkinterdnd2 import DND_FILES, TkinterDnD
 from Crypto.Cipher import AES
 
 # --- App & Update Config ---
-APP_VERSION = "v1.2.3"
+APP_VERSION = "v1.2.4"
 GITHUB_REPO = "gamerskeleton15/wa-decrypt-gui"
 ASSET_NAME = "WA_Decrypt_GUI.exe"
 
