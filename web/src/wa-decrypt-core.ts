@@ -123,26 +123,25 @@ export async function decryptBackup(
 
   const cryptoKey = await crypto.subtle.importKey(
     "raw",
-    rawKey,
+    rawKey as BufferSource,
     { name: "AES-GCM" },
     false,
     ["decrypt"]
   );
 
   const payload = fileBytes.subarray(headerLen);
-  // Web Crypto expects ciphertext + 16-byte auth tag concatenated together
   const candidates: Uint8Array[] = [
     payload,
-    payload.subarray(0, payload.length - 16), // handles backups with 16-byte trailing checksum
+    payload.subarray(0, payload.length - 16),
   ];
 
   let compressedDb: ArrayBuffer | null = null;
   for (const candidate of candidates) {
     try {
       compressedDb = await crypto.subtle.decrypt(
-        { name: "AES-GCM", iv, tagLength: 128 },
+        { name: "AES-GCM", iv: iv as BufferSource, tagLength: 128 },
         cryptoKey,
-        candidate
+        candidate as BufferSource
       );
       break;
     } catch {

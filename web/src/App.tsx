@@ -31,14 +31,13 @@ function formatTime(tsMs: number): string {
 
 async function parseWhatsAppDb(dbBytes: Uint8Array): Promise<ChatThread[]> {
   const SQL = await initSqlJs({
-    // Loads sql-wasm.wasm locally from web/public/ (works on localhost & GitHub Pages)
     locateFile: () => `${import.meta.env.BASE_URL}sql-wasm.wasm`,
   });
 
   const db = new SQL.Database(dbBytes);
   const tableRes = db.exec("SELECT name FROM sqlite_master WHERE type='table'");
   const tables = new Set<string>(
-    tableRes.length ? tableRes[0].values.map((r) => String(r[0])) : []
+    tableRes.length ? tableRes[0].values.map((r: unknown[]) => String(r[0])) : []
   );
 
   const chatMap = new Map<string, ChatThread>();
@@ -172,7 +171,7 @@ export default function App() {
 
   const downloadDb = () => {
     if (!dbBytes) return;
-    const blob = new Blob([dbBytes], { type: "application/octet-stream" });
+    const blob = new Blob([dbBytes as BlobPart], { type: "application/octet-stream" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
