@@ -4,6 +4,7 @@ import html
 import json
 import os
 import sqlite3
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -18,7 +19,7 @@ from tkinterdnd2 import DND_FILES, TkinterDnD
 from Crypto.Cipher import AES
 
 # --- App & Update Config ---
-APP_VERSION = "v1.2.1"
+APP_VERSION = "v1.2.2"
 GITHUB_REPO = "gamerskeleton15/wa-decrypt-gui"
 ASSET_NAME = "WA_Decrypt_GUI.exe"
 
@@ -37,7 +38,7 @@ ERROR = "#f87171"
 
 
 def _parse_version(tag: str) -> tuple:
-    """Turns 'v1.2.0' into (1, 2, 0) for clean version comparison."""
+    """Turns 'v1.2.2' into (1, 2, 2) for clean version comparison."""
     cleaned = tag.strip().lstrip("vV")
     parts = []
     for p in cleaned.split("."):
@@ -48,15 +49,25 @@ def _parse_version(tag: str) -> tuple:
     return tuple(parts)
 
 
-def check_for_updates(on_update_found):
-    """Checks GitHub Releases API in background and passes (tag, download_url, page_url) if newer."""
+def check_for_updates(on_update_found, log_fn=None):
+    """Checks GitHub Releases API in background with SSL fallback and error logging."""
     api_url = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
     req = urllib.request.Request(
         api_url,
-        headers={"User-Agent": "WA-Decrypt-GUI"},
+        headers={
+            "User-Agent": "WA-Decrypt-GUI",
+            "Accept": "application/vnd.github+json",
+        },
     )
     try:
-        with urllib.request.urlopen(req, timeout=6) as resp:
+        try:
+            resp_ctx = urllib.request.urlopen(req, timeout=10)
+        except Exception:
+            # Fallback if PyInstaller bundle lacks system CA certs
+            ctx = ssl._create_unverified_context()
+            resp_ctx = urllib.request.urlopen(req, timeout=10, context=ctx)
+
+        with resp_ctx as resp:
             data = json.loads(resp.read().decode("utf-8"))
 
         latest_tag = data.get("tag_name", "").strip()
@@ -72,14 +83,16 @@ def check_for_updates(on_update_found):
 
         if latest_tag and _parse_version(latest_tag) > _parse_version(APP_VERSION):
             on_update_found(latest_tag, exe_url, page_url)
-    except Exception:
-        pass
+        elif log_fn:
+            log_fn(f"[*] Up to date ({APP_VERSION}).")
+    except Exception as e:
+        if log_fn:
+            log_fn(f"[-] Update check failed: {e}", ERROR)
 
 
 def download_and_replace_exe(exe_url: str, log_fn, on_error):
     """Downloads the new EXE, writes a self-deleting .bat swapper, relaunches, and exits."""
     if not getattr(sys, "frozen", False):
-        # Running as a .py script rather than a compiled .exe
         on_error("You are running from Python source (.py). Open the release page instead.")
         return
 
@@ -89,9 +102,15 @@ def download_and_replace_exe(exe_url: str, log_fn, on_error):
     bat_path = os.path.join(temp_dir, "wa_decrypt_updater.bat")
 
     try:
-        log_fn(f"[*] Downloading update from GitHub...")
+        log_fn("[*] Downloading update from GitHub...")
         req = urllib.request.Request(exe_url, headers={"User-Agent": "WA-Decrypt-GUI"})
-        with urllib.request.urlopen(req, timeout=60) as resp, open(new_exe, "wb") as out:
+        try:
+            resp_ctx = urllib.request.urlopen(req, timeout=60)
+        except Exception:
+            ctx = ssl._create_unverified_context()
+            resp_ctx = urllib.request.urlopen(req, timeout=60, context=ctx)
+
+        with resp_ctx as resp, open(new_exe, "wb") as out:
             while True:
                 chunk = resp.read(65536)
                 if not chunk:
@@ -100,7 +119,6 @@ def download_and_replace_exe(exe_url: str, log_fn, on_error):
 
         log_fn("[*] Download complete! Restarting to apply update...")
 
-        # Self-deleting batch script: wait for current EXE to exit, overwrite it, relaunch
         bat_script = f"""@echo off
 timeout /t 2 /nobreak >nul
 move /y "{new_exe}" "{current_exe}" >nul
@@ -110,7 +128,6 @@ del "%~f0"
         with open(bat_path, "w", encoding="utf-8") as bat:
             bat.write(bat_script)
 
-        # Launch updater detached with no console window
         creation_flags = 0x08000000  # CREATE_NO_WINDOW
         subprocess.Popen(
             ["cmd", "/c", bat_path],
@@ -413,7 +430,7 @@ class DecryptApp(TkinterDnD.Tk):
         self._build_ui()
         threading.Thread(
             target=check_for_updates,
-            args=(self._on_update_found,),
+            args=(self._on_update_found, self._append_log),
             daemon=True,
         ).start()
 
@@ -421,7 +438,6 @@ class DecryptApp(TkinterDnD.Tk):
         container = tk.Frame(self, bg=BG, padx=24, pady=20)
         container.pack(fill="both", expand=True)
 
-        # Header row with Title on the left and hidden Update Button on the right
         header_row = tk.Frame(container, bg=BG)
         header_row.pack(fill="x")
 
@@ -447,7 +463,6 @@ class DecryptApp(TkinterDnD.Tk):
             pady=4,
             command=self._start_self_update,
         )
-        # Hidden until a newer GitHub Release is detected
 
         tk.Label(
             container,
