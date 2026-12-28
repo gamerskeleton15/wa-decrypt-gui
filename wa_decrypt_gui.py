@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 import datetime
 import html
-import json
 import os
 import sqlite3
 import ssl
@@ -19,7 +18,7 @@ from tkinterdnd2 import DND_FILES, TkinterDnD
 from Crypto.Cipher import AES
 
 # --- App & Update Config ---
-APP_VERSION = "v1.2.2"
+APP_VERSION = "v1.2.3"
 GITHUB_REPO = "gamerskeleton15/wa-decrypt-gui"
 ASSET_NAME = "WA_Decrypt_GUI.exe"
 
@@ -38,7 +37,7 @@ ERROR = "#f87171"
 
 
 def _parse_version(tag: str) -> tuple:
-    """Turns 'v1.2.2' into (1, 2, 2) for clean version comparison."""
+    """Turns 'v1.2.3' into (1, 2, 3) for clean version comparison."""
     cleaned = tag.strip().lstrip("vV")
     parts = []
     for p in cleaned.split("."):
@@ -50,14 +49,11 @@ def _parse_version(tag: str) -> tuple:
 
 
 def check_for_updates(on_update_found, log_fn=None):
-    """Checks GitHub Releases API in background with SSL fallback and error logging."""
-    api_url = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
+    """Checks the latest GitHub release tag via redirect URL (avoids API 403 rate limits)."""
+    latest_url = f"https://github.com/{GITHUB_REPO}/releases/latest"
     req = urllib.request.Request(
-        api_url,
-        headers={
-            "User-Agent": "WA-Decrypt-GUI",
-            "Accept": "application/vnd.github+json",
-        },
+        latest_url,
+        headers={"User-Agent": "WA-Decrypt-GUI"},
     )
     try:
         try:
@@ -68,21 +64,21 @@ def check_for_updates(on_update_found, log_fn=None):
             resp_ctx = urllib.request.urlopen(req, timeout=10, context=ctx)
 
         with resp_ctx as resp:
-            data = json.loads(resp.read().decode("utf-8"))
+            final_url = resp.geturl()  # e.g. .../releases/tag/v1.2.3
 
-        latest_tag = data.get("tag_name", "").strip()
-        page_url = data.get(
-            "html_url",
-            f"https://github.com/{GITHUB_REPO}/releases/latest",
+        if "/tag/" not in final_url:
+            if log_fn:
+                log_fn(f"[*] Could not read latest tag from: {final_url}", ERROR)
+            return
+
+        latest_tag = final_url.rstrip("/").split("/tag/")[-1].strip()
+        exe_url = (
+            f"https://github.com/{GITHUB_REPO}/releases/download/"
+            f"{latest_tag}/{ASSET_NAME}"
         )
-        exe_url: Optional[str] = None
-        for asset in data.get("assets", []):
-            if asset.get("name", "").lower() == ASSET_NAME.lower():
-                exe_url = asset.get("browser_download_url")
-                break
 
         if latest_tag and _parse_version(latest_tag) > _parse_version(APP_VERSION):
-            on_update_found(latest_tag, exe_url, page_url)
+            on_update_found(latest_tag, exe_url, latest_url)
         elif log_fn:
             log_fn(f"[*] Up to date ({APP_VERSION}).")
     except Exception as e:
