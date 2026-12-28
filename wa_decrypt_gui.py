@@ -4,21 +4,25 @@ import html
 import json
 import os
 import sqlite3
+import subprocess
+import sys
+import tempfile
 import threading
 import urllib.request
 import webbrowser
 import zlib
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 import tkinter as tk
 from tkinter import filedialog, messagebox
 from tkinterdnd2 import DND_FILES, TkinterDnD
 from Crypto.Cipher import AES
 
 # --- App & Update Config ---
-APP_VERSION = "v1.1.0"
+APP_VERSION = "v1.2.0"
 GITHUB_REPO = "gamerskeleton15/wa-decrypt-gui"
+ASSET_NAME = "WA_Decrypt_GUI.exe"
 
-# --- NEW v1.1.0 Emerald Dark Theme ---
+# --- Emerald Dark Theme ---
 BG = "#050b09"          # Deep obsidian green
 SURFACE = "#0f1c18"     # Dark emerald surface
 BORDER = "#1e3a30"
@@ -33,7 +37,7 @@ ERROR = "#f87171"
 
 
 def _parse_version(tag: str) -> tuple:
-    """Turns 'v1.1.0' into (1, 1, 0) for clean version comparison."""
+    """Turns 'v1.2.0' into (1, 2, 0) for clean version comparison."""
     cleaned = tag.strip().lstrip("vV")
     parts = []
     for p in cleaned.split("."):
@@ -44,35 +48,78 @@ def _parse_version(tag: str) -> tuple:
     return tuple(parts)
 
 
-def check_for_updates(app_window):
-    """Silently checks GitHub Releases API for a newer version."""
+def check_for_updates(on_update_found):
+    """Checks GitHub Releases API in background and passes (tag, download_url, page_url) if newer."""
     api_url = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
     req = urllib.request.Request(
         api_url,
         headers={"User-Agent": "WA-Decrypt-GUI"},
     )
     try:
-        with urllib.request.urlopen(req, timeout=5) as resp:
+        with urllib.request.urlopen(req, timeout=6) as resp:
             data = json.loads(resp.read().decode("utf-8"))
+
         latest_tag = data.get("tag_name", "").strip()
-        release_url = data.get(
+        page_url = data.get(
             "html_url",
             f"https://github.com/{GITHUB_REPO}/releases/latest",
         )
+        exe_url: Optional[str] = None
+        for asset in data.get("assets", []):
+            if asset.get("name", "").lower() == ASSET_NAME.lower():
+                exe_url = asset.get("browser_download_url")
+                break
 
         if latest_tag and _parse_version(latest_tag) > _parse_version(APP_VERSION):
-            def _prompt():
-                if messagebox.askyesno(
-                    "Update Available",
-                    f"A new version ({latest_tag}) is available!\n"
-                    f"You are running {APP_VERSION}.\n\n"
-                    "Open the download page now?",
-                ):
-                    webbrowser.open(release_url)
-
-            app_window.after(0, _prompt)
+            on_update_found(latest_tag, exe_url, page_url)
     except Exception:
         pass
+
+
+def download_and_replace_exe(exe_url: str, log_fn, on_error):
+    """Downloads the new EXE, writes a self-deleting .bat swapper, relaunches, and exits."""
+    if not getattr(sys, "frozen", False):
+        # Running as a .py script rather than a compiled .exe
+        on_error("You are running from Python source (.py). Open the release page instead.")
+        return
+
+    current_exe = os.path.abspath(sys.executable)
+    temp_dir = tempfile.gettempdir()
+    new_exe = os.path.join(temp_dir, "WA_Decrypt_GUI_update.exe")
+    bat_path = os.path.join(temp_dir, "wa_decrypt_updater.bat")
+
+    try:
+        log_fn(f"[*] Downloading update from GitHub...")
+        req = urllib.request.Request(exe_url, headers={"User-Agent": "WA-Decrypt-GUI"})
+        with urllib.request.urlopen(req, timeout=60) as resp, open(new_exe, "wb") as out:
+            while True:
+                chunk = resp.read(65536)
+                if not chunk:
+                    break
+                out.write(chunk)
+
+        log_fn("[*] Download complete! Restarting to apply update...")
+
+        # Self-deleting batch script: wait for current EXE to exit, overwrite it, relaunch
+        bat_script = f"""@echo off
+timeout /t 2 /nobreak >nul
+move /y "{new_exe}" "{current_exe}" >nul
+start "" "{current_exe}"
+del "%~f0"
+"""
+        with open(bat_path, "w", encoding="utf-8") as bat:
+            bat.write(bat_script)
+
+        # Launch updater detached with no console window
+        creation_flags = 0x08000000  # CREATE_NO_WINDOW
+        subprocess.Popen(
+            ["cmd", "/c", bat_path],
+            creationflags=creation_flags,
+            close_fds=True,
+        )
+        os._exit(0)
+    except Exception as e:
+        on_error(str(e))
 
 
 def read_varint(data: bytes, pos: int) -> Tuple[int, int]:
@@ -126,13 +173,11 @@ def parse_backup_header(input_path: str) -> Tuple[bytes, int, str]:
     header_len = offset + proto_len
     top = parse_proto_fields(proto_bytes)
 
-    # Field 3: c15_iv (.crypt15)
     if 3 in top:
         c15 = parse_proto_fields(top[3][0])
         if 1 in c15 and len(c15[1][0]) == 16:
             return c15[1][0], header_len, "crypt15"
 
-    # Field 2: c14_cipher (.crypt14)
     if 2 in top:
         c14 = parse_proto_fields(top[2][0])
         if 4 in c14 and len(c14[4][0]) == 16:
@@ -166,7 +211,6 @@ def decrypt_auto(key_input: str, input_path: str, output_path: str, log_fn):
         f.seek(header_len)
         payload = f.read()
 
-    # Handle standard 16-byte GCM tag and .crypt14 trailing 16-byte MD5 footer
     candidates = [
         (payload[:-16], payload[-16:]),
         (payload[:-32], payload[-32:-16]),
@@ -356,31 +400,58 @@ class DecryptApp(TkinterDnD.Tk):
     def __init__(self):
         super().__init__()
         self.title(f"WA Backup Decrypter & HTML Exporter [{APP_VERSION}]")
-        self.geometry("620x470")
-        self.minsize(580, 430)
+        self.geometry("640x485")
+        self.minsize(600, 440)
         self.configure(bg=BG)
 
         self.backup_var = tk.StringVar()
         self.key_var = tk.StringVar()
         self.out_var = tk.StringVar()
 
+        self._update_info: Optional[Tuple[str, Optional[str], str]] = None
+
         self._build_ui()
-        threading.Thread(target=check_for_updates, args=(self,), daemon=True).start()
+        threading.Thread(
+            target=check_for_updates,
+            args=(self._on_update_found,),
+            daemon=True,
+        ).start()
 
     def _build_ui(self):
         container = tk.Frame(self, bg=BG, padx=24, pady=20)
         container.pack(fill="both", expand=True)
 
+        # Header row with Title on the left and hidden Update Button on the right
+        header_row = tk.Frame(container, bg=BG)
+        header_row.pack(fill="x")
+
         tk.Label(
-            container,
+            header_row,
             text=f"WhatsApp Backup Decrypter [{APP_VERSION}]",
             font=("Segoe UI", 16, "bold"),
             fg=ACCENT,
             bg=BG,
-        ).pack(anchor="w")
+        ).pack(side="left")
+
+        self.btn_update = tk.Button(
+            header_row,
+            text="Update Available",
+            font=("Segoe UI", 9, "bold"),
+            fg="#050b09",
+            bg=SUCCESS,
+            activebackground=ACCENT,
+            activeforeground="#050b09",
+            relief="flat",
+            cursor="hand2",
+            padx=12,
+            pady=4,
+            command=self._start_self_update,
+        )
+        # Hidden until a newer GitHub Release is detected
+
         tk.Label(
             container,
-            text=f"{APP_VERSION} • Auto-Update Verified! Drag & drop or browse — .crypt14 / .crypt15 + searchable HTML",
+            text=f"{APP_VERSION} • Drag & drop or browse — .crypt14 / .crypt15 + searchable HTML",
             font=("Segoe UI", 9),
             fg=MUTED,
             bg=BG,
@@ -453,6 +524,53 @@ class DecryptApp(TkinterDnD.Tk):
             highlightbackground=BORDER,
         )
         self.log.pack(fill="both", expand=True)
+
+    def _on_update_found(self, latest_tag: str, exe_url: Optional[str], page_url: str):
+        self._update_info = (latest_tag, exe_url, page_url)
+
+        def _show_btn():
+            self.btn_update.configure(text=f"⬆ Update to {latest_tag}")
+            self.btn_update.pack(side="right")
+            self._append_log(f"[*] Update available: {latest_tag}. Click the green button at top-right to update.", SUCCESS)
+
+        self.after(0, _show_btn)
+
+    def _start_self_update(self):
+        if not self._update_info:
+            return
+        latest_tag, exe_url, page_url = self._update_info
+
+        if not exe_url:
+            if messagebox.askyesno(
+                "Open Download Page",
+                f"No direct EXE asset found for {latest_tag}.\nOpen the GitHub Releases page instead?",
+            ):
+                webbrowser.open(page_url)
+            return
+
+        if not messagebox.askyesno(
+            "Install Update",
+            f"Download and install {latest_tag} now?\nThe app will close briefly and restart automatically.",
+        ):
+            return
+
+        self.btn_update.configure(state="disabled", text="Updating...")
+        self._set_busy(True)
+
+        def _on_err(err_msg: str):
+            def _handle():
+                self._append_log(f"[-] Update failed: {err_msg}", ERROR)
+                self.btn_update.configure(state="normal", text=f"⬆ Update to {latest_tag}")
+                self._set_busy(False)
+                if messagebox.askyesno("Update Failed", f"{err_msg}\n\nOpen the Releases page in your browser instead?"):
+                    webbrowser.open(page_url)
+            self.after(0, _handle)
+
+        threading.Thread(
+            target=download_and_replace_exe,
+            args=(exe_url, self._append_log, _on_err),
+            daemon=True,
+        ).start()
 
     def _file_row(self, parent, label_text, var, browse_cmd):
         tk.Label(
