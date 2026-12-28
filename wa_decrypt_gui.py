@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 import datetime
 import html
+import json
 import os
 import sqlite3
 import threading
+import urllib.request
 import webbrowser
 import zlib
 from typing import Dict, List, Tuple
@@ -11,6 +13,10 @@ import tkinter as tk
 from tkinter import filedialog, messagebox
 from tkinterdnd2 import DND_FILES, TkinterDnD
 from Crypto.Cipher import AES
+
+# --- App & Update Config ---
+APP_VERSION = "v1.0.0"
+GITHUB_REPO = "gamerskeleton15/wa-decrypt-gui"
 
 # --- Dark Mode Palette ---
 BG = "#0f172a"          # Deep slate navy
@@ -24,6 +30,50 @@ BTN_SEC = "#334155"
 BTN_SEC_HOVER = "#475569"
 SUCCESS = "#22c55e"
 ERROR = "#ef4444"
+
+
+def _parse_version(tag: str) -> tuple:
+    """Turns 'v1.0.2' into (1, 0, 2) for clean version comparison."""
+    cleaned = tag.strip().lstrip("vV")
+    parts = []
+    for p in cleaned.split("."):
+        try:
+            parts.append(int(p))
+        except ValueError:
+            parts.append(0)
+    return tuple(parts)
+
+
+def check_for_updates(app_window):
+    """Silently checks GitHub Releases API for a newer version."""
+    api_url = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
+    req = urllib.request.Request(
+        api_url,
+        headers={"User-Agent": "WA-Decrypt-GUI"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        latest_tag = data.get("tag_name", "").strip()
+        release_url = data.get(
+            "html_url",
+            f"https://github.com/{GITHUB_REPO}/releases/latest",
+        )
+
+        if latest_tag and _parse_version(latest_tag) > _parse_version(APP_VERSION):
+            def _prompt():
+                if messagebox.askyesno(
+                    "Update Available",
+                    f"A new version ({latest_tag}) is available!\n"
+                    f"You are running {APP_VERSION}.\n\n"
+                    "Open the download page now?",
+                ):
+                    webbrowser.open(release_url)
+
+            app_window.after(0, _prompt)
+    except Exception:
+        # Silently ignore if offline or rate-limited
+        pass
 
 
 def read_varint(data: bytes, pos: int) -> Tuple[int, int]:
@@ -291,7 +341,7 @@ def export_db_to_html(db_path: str, html_path: str, log_fn) -> int:
 class DecryptApp(TkinterDnD.Tk):
     def __init__(self):
         super().__init__()
-        self.title("WA Backup Decrypter & HTML Exporter")
+        self.title(f"WA Backup Decrypter & HTML Exporter ({APP_VERSION})")
         self.geometry("620x470")
         self.minsize(580, 430)
         self.configure(bg=BG)
@@ -301,6 +351,7 @@ class DecryptApp(TkinterDnD.Tk):
         self.out_var = tk.StringVar()
 
         self._build_ui()
+        threading.Thread(target=check_for_updates, args=(self,), daemon=True).start()
 
     def _build_ui(self):
         container = tk.Frame(self, bg=BG, padx=24, pady=20)
@@ -315,7 +366,7 @@ class DecryptApp(TkinterDnD.Tk):
         ).pack(anchor="w")
         tk.Label(
             container,
-            text="Drag & drop or browse — .crypt14 / .crypt15 decryption + HTML export",
+            text=f"{APP_VERSION} • Drag & drop or browse — .crypt14 / .crypt15 decryption + HTML export",
             font=("Segoe UI", 9),
             fg=MUTED,
             bg=BG,
@@ -415,7 +466,6 @@ class DecryptApp(TkinterDnD.Tk):
         )
         entry.pack(side="left", fill="x", expand=True, ipady=6, padx=(0, 8))
 
-        # Drag-and-drop registration
         entry.drop_target_register(DND_FILES)
         entry.dnd_bind("<<Drop>>", lambda e, v=var: self._on_drop(e, v))
 
