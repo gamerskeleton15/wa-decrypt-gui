@@ -15,25 +15,25 @@ from tkinterdnd2 import DND_FILES, TkinterDnD
 from Crypto.Cipher import AES
 
 # --- App & Update Config ---
-APP_VERSION = "v1.0.2"
+APP_VERSION = "v1.1.0"
 GITHUB_REPO = "gamerskeleton15/wa-decrypt-gui"
 
-# --- Dark Mode Palette ---
-BG = "#0f172a"          # Deep slate navy
-SURFACE = "#1e293b"     # Input / card surface
-BORDER = "#334155"
-FG = "#f1f5f9"          # Primary text
-MUTED = "#94a3b8"       # Secondary text
-ACCENT = "#f97316"      # Orange accent
-ACCENT_HOVER = "#ea580c"
-BTN_SEC = "#334155"
-BTN_SEC_HOVER = "#475569"
-SUCCESS = "#22c55e"
-ERROR = "#ef4444"
+# --- NEW v1.1.0 Emerald Dark Theme ---
+BG = "#050b09"          # Deep obsidian green
+SURFACE = "#0f1c18"     # Dark emerald surface
+BORDER = "#1e3a30"
+FG = "#ecfdf5"          # Crisp white-mint text
+MUTED = "#6ee7b7"       # Bright mint subtitle
+ACCENT = "#10b981"      # Emerald green button
+ACCENT_HOVER = "#059669"
+BTN_SEC = "#1e3a30"
+BTN_SEC_HOVER = "#2a4f42"
+SUCCESS = "#34d399"
+ERROR = "#f87171"
 
 
 def _parse_version(tag: str) -> tuple:
-    """Turns 'v1.0.2' into (1, 0, 2) for clean version comparison."""
+    """Turns 'v1.1.0' into (1, 1, 0) for clean version comparison."""
     cleaned = tag.strip().lstrip("vV")
     parts = []
     for p in cleaned.split("."):
@@ -355,7 +355,7 @@ def export_db_to_html(db_path: str, html_path: str, log_fn) -> int:
 class DecryptApp(TkinterDnD.Tk):
     def __init__(self):
         super().__init__()
-        self.title(f"WA Backup Decrypter & HTML Exporter ({APP_VERSION})")
+        self.title(f"WA Backup Decrypter & HTML Exporter [{APP_VERSION}]")
         self.geometry("620x470")
         self.minsize(580, 430)
         self.configure(bg=BG)
@@ -373,14 +373,14 @@ class DecryptApp(TkinterDnD.Tk):
 
         tk.Label(
             container,
-            text="WhatsApp Backup Decrypter",
+            text=f"WhatsApp Backup Decrypter [{APP_VERSION}]",
             font=("Segoe UI", 16, "bold"),
-            fg=FG,
+            fg=ACCENT,
             bg=BG,
         ).pack(anchor="w")
         tk.Label(
             container,
-            text=f"{APP_VERSION} • Drag & drop or browse — .crypt14 / .crypt15 decryption + searchable HTML export",
+            text=f"{APP_VERSION} • Auto-Update Verified! Drag & drop or browse — .crypt14 / .crypt15 + searchable HTML",
             font=("Segoe UI", 9),
             fg=MUTED,
             bg=BG,
