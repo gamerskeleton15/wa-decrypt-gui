@@ -10,7 +10,7 @@ Lightweight, offline dark-mode GUI tool for decrypting WhatsApp Android backups 
 
 ## Download (Windows)
 
-**Latest version:** <!-- VERSION_START -->v1.0.2<!-- VERSION_END -->
+**Latest version:** <!-- VERSION_START -->v1.1.0<!-- VERSION_END -->
 
 [Download latest `WA_Decrypt_GUI.exe`](https://github.com/gamerskeleton15/wa-decrypt-gui/releases/latest/download/WA_Decrypt_GUI.exe) — standalone executable, no Python installation required.
 
