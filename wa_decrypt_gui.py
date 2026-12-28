@@ -15,7 +15,7 @@ from tkinterdnd2 import DND_FILES, TkinterDnD
 from Crypto.Cipher import AES
 
 # --- App & Update Config ---
-APP_VERSION = "v1.0.0"
+APP_VERSION = "v1.0.2"
 GITHUB_REPO = "gamerskeleton15/wa-decrypt-gui"
 
 # --- Dark Mode Palette ---
@@ -72,7 +72,6 @@ def check_for_updates(app_window):
 
             app_window.after(0, _prompt)
     except Exception:
-        # Silently ignore if offline or rate-limited
         pass
 
 
@@ -298,6 +297,8 @@ def export_db_to_html(db_path: str, html_path: str, log_fn) -> int:
   body {{ font-family: "Segoe UI", system-ui, sans-serif; background: #0b141a; color: #e9edef; height: 100vh; display: flex; overflow: hidden; }}
   .sidebar {{ width: 320px; background: #111b21; border-right: 1px solid #222e35; display: flex; flex-direction: column; }}
   .side-header {{ padding: 16px; font-weight: 700; font-size: 16px; background: #202c33; border-bottom: 1px solid #222e35; }}
+  .search-wrap {{ padding: 10px; background: #111b21; border-bottom: 1px solid #222e35; }}
+  .search-box {{ width: 100%; padding: 8px 10px; border: none; border-radius: 6px; background: #202c33; color: #e9edef; outline: none; font-size: 13px; }}
   .chat-list {{ overflow-y: auto; flex: 1; }}
   .chat-item {{ padding: 12px 16px; border-bottom: 1px solid #222e35; cursor: pointer; }}
   .chat-item:hover {{ background: #202c33; }}
@@ -317,6 +318,9 @@ def export_db_to_html(db_path: str, html_path: str, log_fn) -> int:
 <body>
   <div class="sidebar">
     <div class="side-header">Chats ({len(chats)})</div>
+    <div class="search-wrap">
+      <input id="searchBox" class="search-box" type="text" placeholder="Search chats or messages..." oninput="filterChats()">
+    </div>
     <div class="chat-list">{"".join(sidebar_items)}</div>
   </div>
   <div class="main">{"".join(chat_panels)}</div>
@@ -326,6 +330,16 @@ def export_db_to_html(db_path: str, html_path: str, log_fn) -> int:
       document.querySelectorAll('.chat-item').forEach(i => i.classList.remove('active'));
       document.getElementById(id).style.display = 'flex';
       el.classList.add('active');
+    }}
+    function filterChats() {{
+      const q = document.getElementById('searchBox').value.toLowerCase().trim();
+      const items = document.querySelectorAll('.chat-item');
+      items.forEach((item, idx) => {{
+        const title = item.querySelector('.chat-title').innerText.toLowerCase();
+        const panel = document.getElementById('chat_' + idx);
+        const text = panel ? panel.innerText.toLowerCase() : '';
+        item.style.display = (!q || title.includes(q) || text.includes(q)) ? 'block' : 'none';
+      }});
     }}
   </script>
 </body>
@@ -366,7 +380,7 @@ class DecryptApp(TkinterDnD.Tk):
         ).pack(anchor="w")
         tk.Label(
             container,
-            text=f"{APP_VERSION} • Drag & drop or browse — .crypt14 / .crypt15 decryption + HTML export",
+            text=f"{APP_VERSION} • Drag & drop or browse — .crypt14 / .crypt15 decryption + searchable HTML export",
             font=("Segoe UI", 9),
             fg=MUTED,
             bg=BG,
